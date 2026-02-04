@@ -1,0 +1,65 @@
+﻿@page
+@model MyPodThrower.Pages.Login.Login
+
+@if (Model.NeedsRegistration) {
+    <h3>Create your passkey</h3>
+    <form id="registerForm">
+        <div>
+            <label for="username">Username:</label>
+            <input type="text" id="username" name="username" placeholder="Choose a username" required />
+        </div>
+        <div>
+            <label for="alias">Device name:</label>
+            <input type="text" id="alias" name="alias" placeholder="Device name" required />
+        </div>
+        <button type="submit">Register New Passkey</button>
+    </form>
+    
+    @section Scripts {
+        <script>
+            document.getElementById('registerForm').addEventListener('submit', async function(e) {
+                e.preventDefault(); // prevent normal GET
+
+                const username = document.getElementById('username').value;
+                const alias = document.getElementById('alias').value;
+
+                // fetch registration options from your handler
+                const resp = await fetch(`?handler=CreateToken&username=${encodeURIComponent(username)}&alias=${encodeURIComponent(alias)}`);
+                const options = await resp.json();
+
+                // convert Base64 -> Uint8Array for WebAuthn
+                options.user.id = Uint8Array.from(atob(options.user.id), c => c.charCodeAt(0));
+                options.challenge = Uint8Array.from(atob(options.challenge), c => c.charCodeAt(0));
+
+                // browser prompt
+                const credential = await navigator.credentials.create({ publicKey: options });
+
+                // convert results back to Base64
+                const credentialId = btoa(String.fromCharCode(...new Uint8Array(credential.rawId)));
+                const publicKey = btoa(String.fromCharCode(...new Uint8Array(credential.response.attestationObject)));
+
+                // send to server
+                const registerResp = await fetch('?handler=RegisterPasskey', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ CredentialIdBase64: credentialId, PublicKeyBase64: publicKey, Alias: alias })
+                });
+
+                const result = await registerResp.json();
+                if (result.Success) {
+                    alert('Passkey registered successfully!');
+                    window.location.href = '/';
+                } else {
+                    alert('Failed to register passkey.');
+                }
+            });
+        </script>
+    }
+}
+else {
+    <h3>Login with your passkey</h3>
+    <form method="post" asp-page-handler="VerifySignIn">
+        <input type="hidden" name="Token" id="tokenInput" />
+        <button type="submit">Sign in with Passkey</button>
+    </form>
+}

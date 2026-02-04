@@ -1,0 +1,31 @@
+﻿@page
+@using MyPodThrower.Models
+@model MyPodThrower.Pages.IndexModel
+
+<h2>Episodes</h2>
+
+@if (!Model.Episodes.Any())
+{
+    <p>No episodes uploaded.</p>
+}
+else
+{
+    <ul>
+        @foreach (Episode episode in Model.Episodes)
+        {
+            <li>
+                <strong>@episode.Title</strong><br/>
+                Published: @episode.PublishTime.ToLocalTime()<br/>
+                Size: @(episode.FileSize / 1024 / 1024) MB<br/>
+
+                @if (!string.IsNullOrWhiteSpace(episode.Description)) {
+                    <p>@episode.Description</p>
+                }
+
+                <audio controls>
+                    <source src="/audio/@episode.Filepath" type="audio/mpeg">
+                </audio>
+            </li>
+        }
+    </ul>
+}

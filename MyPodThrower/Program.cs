@@ -1,6 +1,8 @@
+#pragma warning disable SA1200
 using Microsoft.Extensions.FileProviders;
 using MyPodThrower.Data;
 using Passwordless;
+#pragma warning restore SA1200
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -11,14 +13,17 @@ builder.Services.Configure<PasswordlessOptions>(
     builder.Configuration.GetRequiredSection("Passwordless")
 );
 
-builder.Services.AddDbContext<ThrowerDataContext>();
-
-builder.Services.AddPasswordlessSdk(options =>
-{
+builder.Services.AddPasswordlessSdk(options => {
     builder.Configuration.GetRequiredSection("Passwordless").Bind(options);
 });
 
+builder.Services.AddDbContext<ThrowerDataContext>();
+
+
+
 builder.Services.AddSession();
+
+IConfigurationSection pwSection = builder.Configuration.GetSection("Passwordless");
 
 WebApplication app = builder.Build();
 

@@ -20,9 +20,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // -----------------------------------------------------------------------------
 
-using System.Net;
-
-namespace MyPodThrower.Pages.Feed;
+namespace MyPodThrower.Pages;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;

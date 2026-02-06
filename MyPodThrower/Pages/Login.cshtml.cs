@@ -21,29 +21,35 @@
 // -----------------------------------------------------------------------------
 
 using System.Diagnostics;
-using MyPodThrower.Data;
-using MyPodThrower.Models;
-using Passwordless.Models;
-
-namespace MyPodThrower.Pages.Login;
-
 using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
+using MyPodThrower.Data;
+using MyPodThrower.Models;
 using Passwordless;
+using Passwordless.Models;
+
+namespace MyPodThrower.Pages;
 
 public class Login : PageModel {
     
-    public Login(ThrowerDataContext dbContext, ILogger<Login> logger, IPasswordlessClient passwordlessClient)
+    public Login(
+        ThrowerDataContext dbContext, 
+        ILogger<Login> logger, 
+        IPasswordlessClient passwordlessClient,
+        IOptions<PasswordlessOptions> passwordlessOptions)
     {
         _dbContext = dbContext;
         _logger = logger;
         _passwordlessClient = passwordlessClient;
+        _passwordlessOptions = passwordlessOptions.Value;
     }
     
     private readonly IPasswordlessClient _passwordlessClient;
     private readonly ThrowerDataContext _dbContext;
     private readonly ILogger<Login> _logger;
+    private readonly PasswordlessOptions _passwordlessOptions;
     
     [BindProperty]
     public string Token { get; set; }
@@ -75,7 +81,7 @@ public class Login : PageModel {
         // check if a user exists
         User? temp = _dbContext.Users.FirstOrDefault();
         
-        if (temp == null) {
+        if (temp == null || !temp.Passkeys.Any()) {
             // No user yet — prompt registration
             NeedsRegistration = true;
         }
@@ -84,10 +90,22 @@ public class Login : PageModel {
         return Page();
     }
     
+    /// <summary>
+    /// Gets the public API key for registering Passkeys.
+    /// </summary>
+    /// <returns></returns>
+    public IActionResult OnGetPublicKey() {
+        if (string.IsNullOrWhiteSpace(_passwordlessOptions.ApiKey)) {
+            _logger.LogError("Passwordless public API key is missing.");
+            return StatusCode(500, "Public API key not configured.");
+        }
+        
+        return new JsonResult(new { publicKey = _passwordlessOptions.ApiKey });
+    }
+    
     public async Task<IActionResult> OnPostVerifySignInAsync() {
         try {
-           
-            Task<VerifiedUser> verifiedUser =  _passwordlessClient.VerifyAuthenticationTokenAsync(Token);
+            Task<VerifiedUser> verifiedUser = _passwordlessClient.VerifyAuthenticationTokenAsync(Token);
             
             // mark the user as signed in
             return RedirectToPage("/Index");
@@ -108,16 +126,18 @@ public class Login : PageModel {
         // Create user if none exists
         User? user = _dbContext.Users.FirstOrDefault();
         
-        if (user != null) {
+        if (user != null && user.Username != username) {
             throw new UnreachableException("We should never be creating a second user.");
         }
         
-        user = new User {
-                        Username = username
-                    };
-        _dbContext.Users.Add(user);
-        await _dbContext.SaveChangesAsync();
-                    
+        if (user == null) {
+            user = new User {
+                Username = username
+            };
+            _dbContext.Users.Add(user);
+            await _dbContext.SaveChangesAsync();
+        }
+        
         RegisterOptions payload = new (user.UserId.ToString(), alias) {
             Aliases = new HashSet<string> { alias }
         };
@@ -125,7 +145,10 @@ public class Login : PageModel {
         HttpContext.Session.SetString("PendingAlias", alias);
         
         if (payload == null) {
-            _logger.LogWarning("Payload is null!");
+            _logger.LogError("Payload is null!");
+            return new JsonResult("Internal Server error") {
+                StatusCode = (int)HttpStatusCode.InternalServerError
+            };
         }
         
         try {
@@ -135,6 +158,7 @@ public class Login : PageModel {
         }
         catch (PasswordlessApiException e)
         {
+            _logger.LogError(e, e.Message);
             return new JsonResult(e.Details)
             {
                 StatusCode = (int)HttpStatusCode.BadRequest

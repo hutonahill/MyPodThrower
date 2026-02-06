@@ -1,5 +1,5 @@
 ﻿@page
-@model MyPodThrower.Pages.Login.Login
+@model MyPodThrower.Pages.Login
 
 @if (Model.NeedsRegistration) {
     <h3>Create your passkey</h3>
@@ -14,44 +14,89 @@
         </div>
         <button type="submit">Register New Passkey</button>
     </form>
+    <div id="errorMessage" style="display:none; color:#b00020; margin-top:10px;"></div>
     
     @section Scripts {
+        <script
+            src="https://cdn.passwordless.dev/dist/1.1.0/umd/passwordless.umd.min.js"
+            crossorigin="anonymous"
+        ></script>
+
         <script>
+            function showError(message) {
+                const errorDiv = document.getElementById("errorMessage");
+
+                if (!errorDiv) {
+                    alert(message); // fallback if element is missing
+                    return;
+                }
+
+                errorDiv.textContent = message;
+                errorDiv.style.display = "block";
+            }
+
+            function clearError() {
+                const errorDiv = document.getElementById("errorMessage");
+                if (errorDiv) {
+                    errorDiv.style.display = "none";
+                    errorDiv.textContent = "";
+                }
+            }
+            
             document.getElementById('registerForm').addEventListener('submit', async function(e) {
+                clearError();
                 e.preventDefault(); // prevent normal GET
 
                 const username = document.getElementById('username').value;
                 const alias = document.getElementById('alias').value;
 
                 // fetch registration options from your handler
-                const resp = await fetch(`?handler=CreateToken&username=${encodeURIComponent(username)}&alias=${encodeURIComponent(alias)}`);
-                const options = await resp.json();
-
-                // convert Base64 -> Uint8Array for WebAuthn
-                options.user.id = Uint8Array.from(atob(options.user.id), c => c.charCodeAt(0));
-                options.challenge = Uint8Array.from(atob(options.challenge), c => c.charCodeAt(0));
-
-                // browser prompt
-                const credential = await navigator.credentials.create({ publicKey: options });
-
-                // convert results back to Base64
-                const credentialId = btoa(String.fromCharCode(...new Uint8Array(credential.rawId)));
-                const publicKey = btoa(String.fromCharCode(...new Uint8Array(credential.response.attestationObject)));
-
-                // send to server
-                const registerResp = await fetch('?handler=RegisterPasskey', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ CredentialIdBase64: credentialId, PublicKeyBase64: publicKey, Alias: alias })
-                });
-
-                const result = await registerResp.json();
-                if (result.Success) {
-                    alert('Passkey registered successfully!');
-                    window.location.href = '/';
-                } else {
-                    alert('Failed to register passkey.');
+                const tokenResp = await fetch(`?handler=CreateToken&username=${encodeURIComponent(username)}&alias=${encodeURIComponent(alias)}`);
+                if(!tokenResp.ok){
+                    throw new Error("Failed to fetch token.")
                 }
+                const { token } = await tokenResp.json();
+
+                const pubKeyResp = await fetch("/Login?handler=PublicKey");
+                if (!pubKeyResp.ok) {
+                    throw new Error("Failed to fetch public key.");
+                }
+
+                const { publicKey } = await pubKeyResp.json();
+                
+                const passwordlessClient = new Passwordless.Client({
+                    apiKey: publicKey
+                });
+                
+                const credential = null;
+                
+                try {
+                    const credential = await passwordlessClient.register(token, alias);
+                    
+                    if (!credential) {
+                        showError("Registration failed: no credential returned.");
+                        return;
+                    }
+
+                    if (credential.error) {
+                        showError(credential.error.message || "Passkey registration failed.");
+                        return;
+                    }
+
+                } catch (err) {
+                    showError(err?.message || "Passkey registration failed.");
+                    return;
+                }
+                
+                await fetch("/Login?handler=RegisterPasskey", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        CredentialIdBase64: credential.credentialId,
+                        PublicKeyBase64: credential.publicKey,
+                        Alias: alias
+                    })
+                });
             });
         </script>
     }
